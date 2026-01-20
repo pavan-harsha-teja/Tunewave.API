@@ -1850,7 +1850,7 @@ Please complete your identity verification using the link below:
                             }
                         }
                             };
-
+                           
                             var invoiceId =
                                 await _zohoCrmService.CreateInvoiceAsync(invoiceDto, invite);
 
@@ -1860,11 +1860,26 @@ Please complete your identity verification using the link below:
                             registration.ZohoInvoiceId = invoiceId;
                             registration.InvoiceAmount = 899;
                             registration.InvoiceStatus = "INVOICE_CREATED";
+                            // --- Send the invoice email first ---
+                          // await _zohoCrmService.SendInvoiceAsync(invoiceId);
 
+                            // --- Then mark invoice as sent ---
+                            await _zohoCrmService.SendInvoiceAsync(invoiceId,invite.Email);
+                            await _zohoCrmService.MarkInvoiceAsSentAsync(invoiceId);
+
+                            registration.InvoiceStatus = "INVOICE_SENT_AND_EMAILED";
+
+                            /*await _zohoCrmService.MarkInvoiceAsSentAsync(invoiceId);
+                            await Task.Delay(1000); // small delay (important)
+                            await _zohoCrmService.SendInvoiceAsync(invoiceId);
+
+                            registration.InvoiceStatus = "INVOICE_SENT_AND_EMAILED";*/
+
+                           
                             // ✅ IMPORTANT: SEND INVOICE EMAIL AUTOMATICALLY
                             //await _zohoCrmService.SendInvoiceAsync(invoiceId, invite.Email);
 
-                            registration.InvoiceStatus = "INVOICE_EMAIL_SENT";
+                           // registration.InvoiceStatus = "INVOICE_EMAIL_SENT";
                         }
                     }
                     catch (Exception exZoho)

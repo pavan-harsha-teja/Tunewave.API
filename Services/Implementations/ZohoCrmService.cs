@@ -375,6 +375,7 @@ namespace Tunewave.API.Services.Implementations
         // ===================================================
         // CREATE INVOICE
         // ===================================================
+        
         public async Task<string> CreateInvoiceAsync(ZohoInvoiceDto dto, InviteRequest invite)
         {
             var accessToken = await _tokenService.GetAccessTokenAsync();
@@ -408,7 +409,7 @@ namespace Tunewave.API.Services.Implementations
                 "application/json"
             );
 
-            var url = $"invoices?organization_id={organizationId}&send=true";
+            var url = $"invoices?organization_id={organizationId}";//&send=true";
             var response = await _httpClient.PostAsync(url, content);
             var responseJson = await response.Content.ReadAsStringAsync();
 
@@ -418,6 +419,212 @@ namespace Tunewave.API.Services.Implementations
             using var doc = JsonDocument.Parse(responseJson);
             return doc.RootElement.GetProperty("invoice").GetProperty("invoice_id").GetString()!;
         }
+        /*
+        public async Task<string> CreateInvoiceAsync(ZohoInvoiceDto dto, InviteRequest invite, bool sendEmail = false)
+        {
+            var accessToken = await _tokenService.GetAccessTokenAsync();
+            var organizationId = _config["ZohoBooks:OrganizationId"];
+
+            _httpClient.DefaultRequestHeaders.Clear();
+            _httpClient.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Zoho-oauthtoken", accessToken);
+
+            var lineItems = dto.Items.Select(item => new
+            {
+                description = item.description,
+                quantity = item.Quantity,
+                rate = item.Rate
+            }).ToList();
+
+            var invoicePayload = new
+            {
+                customer_id = dto.CustomerId,
+                date = DateTime.UtcNow.ToString("yyyy-MM-dd"),
+                line_items = lineItems,
+                notes = dto.Notes ?? string.Empty
+            };
+
+            var content = new StringContent(
+                System.Text.Json.JsonSerializer.Serialize(invoicePayload),
+                Encoding.UTF8,
+                "application/json"
+            );
+
+            // ✅ Send invoice email automatically if flag is true
+            var url = $"invoices?organization_id={organizationId}";
+            if (sendEmail)
+                url += "&send=true";
+
+            var response = await _httpClient.PostAsync(url, content);
+            var responseJson = await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
+                throw new Exception($"Zoho create invoice failed: {responseJson}");
+
+            using var doc = JsonDocument.Parse(responseJson);
+            return doc.RootElement.GetProperty("invoice").GetProperty("invoice_id").GetString()!;
+        }*/
+        
+        public async Task SendInvoiceAsync(string invoiceId,string customerEmail)
+        {
+            var accessToken = await _tokenService.GetAccessTokenAsync();
+            var organizationId = _config["ZohoBooks:OrganizationId"];
+
+            var url = $"invoices/{invoiceId}/email?organization_id={organizationId}";
+
+            int maxRetries = 3;
+            int delayMs = 2000;
+            Exception? lastException = null;
+
+            for (int attempt = 1; attempt <= maxRetries; attempt++)
+            {
+                try
+                {
+                    using var request = new HttpRequestMessage(HttpMethod.Post, url);
+                    request.Headers.Authorization =
+                        new AuthenticationHeaderValue("Zoho-oauthtoken", accessToken);
+
+                    // ✅ Important: JSON body required to send email
+                    request.Content = new StringContent(
+                        JsonConvert.SerializeObject(new
+                        {
+                            send_from_org_email_id = true,
+                            to_mail_ids = new[] { customerEmail }
+
+                           /* cc_mail_ids = new[]
+                    {
+                        _config["ZohoBooks:OrgEmail"]
+                    }*/
+
+                        }),
+                        Encoding.UTF8,
+                        "application/json"
+                    );
+
+                    var response = await _httpClient.SendAsync(request);
+                    var responseJson = await response.Content.ReadAsStringAsync();
+
+                    if (response.IsSuccessStatusCode)
+                    {
+                        // Email sent successfully
+                        return;
+                    }
+
+                    lastException = new Exception(
+                        $"Attempt {attempt}: {response.StatusCode} - {responseJson}"
+                    );
+                }
+                catch (Exception ex)
+                {
+                    lastException = ex;
+                }
+
+                // Wait before retrying
+                if (attempt < maxRetries)
+                    await Task.Delay(delayMs);
+            }
+
+            throw new Exception("Zoho invoice email failed after retries", lastException);
+        }
+
+        public async Task MarkInvoiceAsSentAsync(string invoiceId)
+        {
+            var accessToken = await _tokenService.GetAccessTokenAsync();
+            var organizationId = _config["ZohoBooks:OrganizationId"];
+
+            var url = $"invoices/{invoiceId}/status/sent?organization_id={organizationId}";
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, url);
+            request.Headers.Authorization =
+                new AuthenticationHeaderValue("Zoho-oauthtoken", accessToken);
+
+            var response = await _httpClient.SendAsync(request);
+            var content = await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
+                throw new Exception($"Failed to mark invoice as sent: {content}");
+        }
+        /*
+        public async Task SendInvoiceAsync(string invoiceId)
+        {
+            var accessToken = await _tokenService.GetAccessTokenAsync();
+            var organizationId = _config["ZohoBooks:OrganizationId"];
+
+            var url = $"invoices/{invoiceId}/email?organization_id={organizationId}";
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, url);
+            request.Headers.Authorization =
+                new AuthenticationHeaderValue("Zoho-oauthtoken", accessToken);
+
+            // This body is required for Zoho to actually send the email
+            request.Content = new StringContent(
+                JsonConvert.SerializeObject(new
+                {
+                    send_from_org_email_id = true
+                }),
+                Encoding.UTF8,
+                "application/json"
+            );
+
+            var response = await _httpClient.SendAsync(request);
+            var responseJson = await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
+                throw new Exception($"Zoho invoice email failed: {responseJson}");
+
+            // Optional: log for debugging
+            //_logger.LogInformation("Invoice email sent: {Response}", responseJson);
+        }
+        */
+        /*
+
+        public async Task SendInvoiceAsync(string invoiceId)
+        {
+            var accessToken = await _tokenService.GetAccessTokenAsync();
+            var organizationId = _config["ZohoBooks:OrganizationId"];
+
+            var url = $"invoices/{invoiceId}/email?organization_id={organizationId}";
+
+            int maxRetries = 3;
+            int delayMs = 2000;
+            Exception? lastException = null;
+
+            for (int attempt = 1; attempt <= maxRetries; attempt++)
+            {
+                try
+                {
+                    using var request = new HttpRequestMessage(HttpMethod.Post, url);
+                    request.Headers.Authorization =
+                        new AuthenticationHeaderValue("Zoho-oauthtoken", accessToken);
+
+                    var response = await _httpClient.SendAsync(request);
+                    var responseJson = await response.Content.ReadAsStringAsync();
+
+                    if (response.IsSuccessStatusCode)
+                    {
+                        // ✅ Email sent successfully
+                        return;
+                    }
+
+                    lastException = new Exception(
+                        $"Attempt {attempt}: {response.StatusCode} - {responseJson}"
+                    );
+                }
+                catch (Exception ex)
+                {
+                    lastException = ex;
+                }
+
+                // ⏳ Wait before retrying
+                if (attempt < maxRetries)
+                    await Task.Delay(delayMs);
+            }
+
+            // ❌ All retries failed
+            throw new Exception("Zoho invoice email failed after retries", lastException);
+        }
+
+        */
 
         // ===================================================
         // SEND INVOICE EMAIL (AUTOMATIC)
